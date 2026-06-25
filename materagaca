@@ -1,0 +1,181 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Microsoft.EntityFrameworkCore;
+
+// ===================== Domain =====================
+namespace Domain
+{
+    public class Product
+    {
+        public int Id { get; set; }
+        public string Name { get; set; } = string.Empty;
+        public decimal Price { get; set; }
+        public int Stock { get; set; }
+        public int SupplierId { get; set; }
+        public Supplier? Supplier { get; set; }
+    }
+
+    public class Supplier
+    {
+        public int Id { get; set; }
+        public string Name { get; set; } = string.Empty;
+        public string Address { get; set; } = string.Empty;
+        public ICollection<Product> Products { get; set; } = new List<Product>();
+    }
+}
+
+// ===================== Data =====================
+namespace Data
+{
+    using Domain;
+
+    public class AppDbContext : DbContext
+    {
+        public AppDbContext(DbContextOptions options) : base(options) { }
+
+        public DbSet<Product> Products { get; set; }
+        public DbSet<Supplier> Suppliers { get; set; }
+    }
+}
+
+// ===================== Services =====================
+namespace Services
+{
+    using Data;
+    using Domain;
+
+    public interface IInventoryService
+    {
+        IEnumerable<Product> GetAll();
+        Product? GetById(int id);
+        Product Add(Product product);
+        Product? Update(int id, Product product);
+        bool Delete(int id);
+        IEnumerable<Product> GetByPrice(decimal price);
+        IEnumerable<Product> GetBySupplier(int supplierId);
+        IEnumerable<Product> SearchByName(string name);
+    }
+
+    public class InventoryService : IInventoryService
+    {
+        private readonly AppDbContext _context;
+
+        public InventoryService(AppDbContext context)
+        {
+            _context = context;
+        }
+
+        public IEnumerable<Product> GetAll()
+        {
+            return _context.Products.Include(p => p.Supplier).ToList();
+        }
+
+        public Product? GetById(int id)
+        {
+            return _context.Products.Include(p => p.Supplier)
+                .FirstOrDefault(p => p.Id == id);
+        }
+
+        public Product Add(Product product)
+        {
+            _context.Products.Add(product);
+            _context.SaveChanges();
+            return product;
+        }
+
+        public Product? Update(int id, Product product)
+        {
+            var existing = _context.Products.Find(id);
+            if (existing == null) return null;
+
+            existing.Name = product.Name;
+            existing.Price = product.Price;
+            existing.Stock = product.Stock;
+            existing.SupplierId = product.SupplierId;
+
+            _context.SaveChanges();
+            return existing;
+        }
+
+        public bool Delete(int id)
+        {
+            var product = _context.Products.Find(id);
+            if (product == null) return false;
+
+            _context.Products.Remove(product);
+            _context.SaveChanges();
+            return true;
+        }
+
+        public IEnumerable<Product> GetByPrice(decimal price)
+        {
+            return _context.Products.Where(p => p.Price > price).ToList();
+        }
+
+        public IEnumerable<Product> GetBySupplier(int supplierId)
+        {
+            return _context.Products.Where(p => p.SupplierId == supplierId).ToList();
+        }
+
+        public IEnumerable<Product> SearchByName(string name)
+        {
+            return _context.Products
+                .Where(p => p.Name.Contains(name))
+                .ToList();
+        }
+    }
+}
+
+// ===================== netfinal2 =====================
+namespace netfinal2
+{
+    public class Class1
+    {
+    }
+}
+
+// ===================== Program =====================
+public class Program
+{
+    public static void Main()
+    {
+        Console.WriteLine("Hello World");
+
+        // Set up an EF Core in-memory database so the InventoryService can run standalone
+        var options = new DbContextOptionsBuilder<Data.AppDbContext>()
+            .UseInMemoryDatabase("InventoryDb")
+            .Options;
+
+        using var context = new Data.AppDbContext(options);
+        Services.IInventoryService inventoryService = new Services.InventoryService(context);
+
+        // Seed sample data
+        var supplier = new Domain.Supplier
+        {
+            Id = 1,
+            Name = "Acme Supplies",
+            Address = "123 Main St"
+        };
+
+        var product = new Domain.Product
+        {
+            Id = 1,
+            Name = "Widget",
+            Price = 9.99m,
+            Stock = 100,
+            SupplierId = supplier.Id
+        };
+
+        context.Suppliers.Add(supplier);
+        context.Products.Add(product);
+        context.SaveChanges();
+
+        // Demo usage
+        Console.WriteLine("\n--- All Products ---");
+        foreach (var p in inventoryService.GetAll())
+        {
+            Console.WriteLine($"{p.Id}: {p.Name} - ${p.Price} (Stock: {p.Stock}, Supplier: {p.Supplier?.Name})");
+        }
+    }
+}
